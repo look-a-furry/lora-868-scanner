@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>868 MHz Scanner</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#171b21">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box}
+html{color-scheme:light}
+body{margin:0;background:#e8e8e5;color:#1b1b1b;font:14px/1.35 "Segoe UI",Tahoma,Roboto,Arial,sans-serif}
+#top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:6px 10px;background:#2a2a2a;color:#e6e6e6}
+#top b{font-size:15px;font-weight:600}
+#conn{color:#aaa;margin-right:auto}
+#conn.ok{color:#9bd49b}
+button{font:inherit;background:#f5f5f3;color:#111;border:1px solid #9a9a96;border-radius:2px;padding:4px 10px;min-height:32px;cursor:pointer}
+button:hover{background:#fff}
+button:active{background:#d8d8d4}
+button:disabled{color:#999;cursor:default;background:#eee}
+button.on{background:#f3d9a6;border-color:#a8782d}
+#top button{background:#3c3c3c;color:#eee;border-color:#666}
+#top button:hover{background:#4a4a4a}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 10px;background:#f6f6f4;border-bottom:1px solid #c6c6c1}
+.bar label{display:flex;align-items:center;gap:4px;color:#444}
+input,select{font:inherit;width:86px;min-height:32px;padding:3px 5px;border:1px solid #9a9a96;border-radius:0;background:#fff;color:#111}
+select{width:auto}
+#zFreq,#fStart,#fStop{width:104px}
+.sep{width:1px;align-self:stretch;background:#c6c6c1}
+main{padding:8px 10px 44px}
+.plot{position:relative}
+canvas{display:block;width:100%;background:#000;border:1px solid #444;touch-action:none}
+#spec{height:300px}
+#wf{height:240px;border-top:0}
+#zc{height:340px}
+#tip{position:absolute;pointer-events:none;display:none;white-space:pre;background:#000;color:#e6e6e6;border:1px solid #777;padding:3px 6px;font:12px Consolas,"Courier New",monospace}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;padding:5px 2px;font-size:13px;color:#333}
+.legend i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:5px}
+table{border-collapse:collapse;width:100%;margin-top:8px;background:#fff;border:1px solid #c6c6c1}
+th,td{padding:4px 8px;border-bottom:1px solid #e2e2de;text-align:left}
+th{background:#efefec;font-weight:600;color:#333}
+td.n{font-family:Consolas,"Courier New",monospace;white-space:nowrap}
+#zstats{font:13px Consolas,"Courier New",monospace;margin:6px 0;white-space:pre-wrap}
+.note{color:#555;font-size:13px;max-width:90ch}
+#stat{position:fixed;left:0;right:0;bottom:0;padding:5px 10px;background:#d9d9d5;border-top:1px solid #b5b5b0;font:12px Consolas,"Courier New",monospace;color:#222;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg{padding:6px 10px;background:#fbefc6;border-bottom:1px solid #d9c27a}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div id="top">
+  <b>868 MHz Scanner</b>
+  <span id="conn">Not connected</span>
+  <button id="connect">Connect</button>
+  <button id="install" class="hide">Install</button>
+</div>
+
+<div id="nobt" class="msg hide">This browser has no Web Bluetooth. Use Chrome or Edge on Android, Windows, macOS or ChromeOS, or the Bluefy app on iPhone and iPad. Bluetooth also needs the page to be opened from an https address.</div>
+
+<form class="bar" id="sweepbar" onsubmit="return false">
+  <label>Start <input id="fStart" type="number" step="0.001"> MHz</label>
+  <label>Stop <input id="fStop" type="number" step="0.001"> MHz</label>
+  <label>Step <input id="fStep" type="number" step="1"> kHz</label>
+  <label>RBW <select id="fBw"></select> kHz</label>
+  <label>Dwell <input id="fDwell" type="number" step="100"> us</label>
+  <button id="apply">Apply</button>
+  <span class="sep"></span>
+  <button type="button" data-p="863,870,25,29.3">863 to 870</button>
+  <button type="button" data-p="865,868,10,9.7">RFID</button>
+  <button type="button" data-p="867.9,868.7,5,7.3">g1</button>
+  <button type="button" data-p="869.3,869.75,5,7.3">g3</button>
+  <span class="sep"></span>
+  <button type="button" id="resetMax">Reset max</button>
+  <button type="button" id="pause">Pause</button>
+  <button type="button" id="toZero" disabled>Watch marker</button>
+</form>
+
+<form class="bar hide" id="zerobar" onsubmit="return false">
+  <label>Frequency <input id="zFreq" type="number" step="0.001"> MHz</label>
+  <label>RBW <select id="zBw"></select> kHz</label>
+  <label>Threshold <input id="zThr" type="number" step="1" value="-100"> dBm</label>
+  <button id="zApply">Apply</button>
+  <span class="sep"></span>
+  <button type="button" id="zPause">Pause</button>
+  <button type="button" id="toSweep">Back to sweep</button>
+</form>
+
+<main>
+  <div id="sweepview">
+    <div class="plot"><canvas id="spec"></canvas><div id="tip"></div></div>
+    <canvas id="wf"></canvas>
+    <div class="legend">
+      <span><i style="background:#ffe14d"></i>Live</span>
+      <span><i style="background:#4fd3e0"></i>Average</span>
+      <span><i style="background:#ff5cd6"></i>Max hold</span>
+      <span>Waterfall: newest sweep at the top</span>
+    </div>
+    <table id="peaks"><thead><tr><th>Frequency</th><th>Max dBm</th><th>Avg dBm</th><th>Possible source</th><th></th></tr></thead><tbody></tbody></table>
+  </div>
+  <div id="zeroview" class="hide">
+    <canvas id="zc"></canvas>
+    <div id="zstats"></div>
+  </div>
+  <p class="note">Tap or click the spectrum to set a marker, then Watch marker to follow that frequency over time. Levels are not calibrated and can be a few dB off. To find the radio's own spurs, scan with a 50 ohm load in place of the antenna: anything still visible comes from the board (864.000 MHz is the usual one).</p>
+</main>
+<div id="stat">Not connected</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const BWS = [4.8,5.8,7.3,9.7,11.7,14.6,19.5,23.4,29.3,39,46.9,58.6,78.2,93.8,117.3,156.2,187.2,234.3,312,373.6,467];
+const BANDS = [[863,865,"863 to 865"],[865,868,"865 to 868 RFID"],[868,868.6,"g1 1%"],[868.7,869.2,"g2 0.1%"],[869.4,869.65,"g3 10%"],[869.7,870,"g4"]];
+const RFID = [865.7,866.3,866.9,867.5], LORAWAN = [868.1,868.3,868.5], SPURS = [864.0];
+const YMIN = -135, YMAX = -40, WMIN = -130, WMAX = -70;
+
+for (const s of [$("fBw"), $("zBw")]) for (const b of BWS) s.add(new Option(b, Math.round(b * 1000)));
+
+let mode = "sweep", paused = false, zPaused = false;
+let seq = 0, sw = null;            // sweep state
+let marker = null;
+let info = null;
+
+function label(m) {
+  let t = m >= 863 && m <= 870 ? "between sub bands" : "outside 863 to 870";
+  for (const [lo, hi, n] of BANDS) if (m >= lo && m < hi) { t = n; break; }
+  if (RFID.some(c => Math.abs(m - c) < 0.1)) t += ", RFID reader channel";
+  if (LORAWAN.some(c => Math.abs(m - c) < 0.06)) t += ", LoRaWAN default channel";
+  if (SPURS.some(c => Math.abs(m - c) < 0.03)) t += ", possible own spur";
+  return t;
+}
+
+function hexToDbm(h, n) {
+  const a = new Float32Array(n);
+  for (let i = 0; i < n; i++) a[i] = parseInt(h.substr(i * 2, 2), 16) / -2;
+  return a;
+}
+
+// Colormap (viridis like)
+const STOPS = [[0,0,0],[0,0,150],[0,140,255],[0,220,110],[255,230,0],[255,40,0]];
+function cmap(v) {
+  let t = Math.min(1, Math.max(0, (v - WMIN) / (WMAX - WMIN))) * (STOPS.length - 1);
+  const i = Math.min(STOPS.length - 2, Math.floor(t)), f = t - i, a = STOPS[i], b = STOPS[i + 1];
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+}
+
+// Canvas helpers
+function fit(c) {
+  const d = window.devicePixelRatio || 1, w = Math.round(c.clientWidth * d), h = Math.round(c.clientHeight * d);
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; return true; }
+  return false;
+}
+const M = { l: 46, r: 10, t: 20, b: 24 };
+function niceStep(span) {
+  for (const s of [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2]) if (span / s <= 10) return s;
+  return 5;
+}
+
+// Sweep handling
+function newSweep(start, step, bw, n, pk, av) {
+  const f0 = start / 1e6, df = step / 1e6;
+  if (!sw || sw.n !== n || sw.f0 !== f0 || sw.df !== df) {
+    sw = { f0, df, n, bw, cur: pk, max: Float32Array.from(pk), lin: new Float64Array(n), count: 0 };
+    clearWaterfall();
+  }
+  sw.bw = bw; sw.cur = pk;
+  for (let i = 0; i < n; i++) {
+    if (pk[i] > sw.max[i]) sw.max[i] = pk[i];
+    sw.lin[i] += Math.pow(10, av[i] / 10);
+  }
+  sw.count++;
+  addWaterfallRow(pk);
+  drawSpectrum();
+  if (sw.count % 3 === 1) drawPeaks();
+}
+
+function avgTrace() {
+  if (!sw.count) return Float32Array.from(sw.cur);
+  const a = new Float32Array(sw.n);
+  for (let i = 0; i < sw.n; i++) a[i] = 10 * Math.log10(sw.lin[i] / sw.count);
+  return a;
+}
+function median(a) { const s = Array.from(a).sort((x, y) => x - y); return s[s.length >> 1]; }
+
+function findPeaks(tr, floor, limit = 8) {
+  // one entry per signal: ignore points closer than about 4 filter widths to a stronger one
+  const guard = Math.max(0.1, 4 * sw.bw / 1e6, 2 * sw.df);
+  const idx = Array.from(tr.keys()).sort((a, b) => tr[b] - tr[a]), out = [];
+  for (const i of idx) {
+    if (tr[i] < floor + 10 || out.length >= limit) break;
+    const f = sw.f0 + i * sw.df;
+    if (out.every(p => Math.abs(p.f - f) > guard)) out.push({ f, i, v: tr[i] });
+  }
+  return out;
+}
+
+function xOf(f, w) { return M.l + (f - sw.f0) / (sw.df * (sw.n - 1)) * (w - M.l - M.r); }
+function yOf(v, h) { return M.t + (YMAX - v) / (YMAX - YMIN) * (h - M.t - M.b); }
+
+function drawSpectrum() {
+  const c = $("spec"); fit(c);
+  const d = window.devicePixelRatio || 1, g = c.getContext("2d");
+  g.setTransform(d, 0, 0, d, 0, 0);
+  const w = c.width / d, h = c.height / d;
+  g.clearRect(0, 0, w, h);
+  if (!sw) { g.fillStyle = "#888"; g.font = "13px Consolas, monospace"; g.fillText(typeof cmdChar !== "undefined" && cmdChar ? "waiting for first sweep..." : "Press Connect and choose LoRaScanner868", M.l + 10, M.t + 20); return; }
+  const f1 = sw.f0 + sw.df * (sw.n - 1);
+  g.font = "11px Consolas, monospace"; g.textAlign = "center";
+  BANDS.forEach(([lo, hi, n], k) => {
+    const a = Math.max(lo, sw.f0), b = Math.min(hi, f1);
+    if (b <= a) return;
+    g.fillStyle = k % 2 ? "#ffffff0a" : "#ffffff04";
+    g.fillRect(xOf(a, w), M.t, xOf(b, w) - xOf(a, w), h - M.t - M.b);
+    if (g.measureText(n).width + 6 < xOf(b, w) - xOf(a, w)) { g.fillStyle = "#9a9a9a"; g.fillText(n, (xOf(a, w) + xOf(b, w)) / 2, M.t - 6); }
+  });
+  g.strokeStyle = "#3a3a3a"; g.lineWidth = 1; g.fillStyle = "#9a9a9a";
+  g.textAlign = "right";
+  for (let v = -130; v <= YMAX; v += 10) {
+    const y = yOf(v, h); g.beginPath(); g.moveTo(M.l, y); g.lineTo(w - M.r, y); g.stroke();
+    g.fillText(v, M.l - 4, y + 3);
+  }
+  g.textAlign = "center";
+  const st = niceStep(f1 - sw.f0);
+  for (let f = Math.ceil(sw.f0 / st) * st; f <= f1 + 1e-9; f += st) {
+    const x = xOf(f, w); g.beginPath(); g.moveTo(x, M.t); g.lineTo(x, h - M.b); g.stroke();
+    g.fillText(f.toFixed(st < 0.01 ? 3 : st < 0.1 ? 2 : st < 1 ? 1 : 0), x, h - 8);
+  }
+  g.setLineDash([2, 3]); g.strokeStyle = "#ffffff40";
+  for (const r of RFID) if (r > sw.f0 && r < f1) { const x = xOf(r, w); g.beginPath(); g.moveTo(x, M.t); g.lineTo(x, h - M.b); g.stroke(); }
+  g.setLineDash([]);
+  const line = (tr, col, lw) => {
+    g.strokeStyle = col; g.lineWidth = lw; g.beginPath();
+    for (let i = 0; i < sw.n; i++) { const x = xOf(sw.f0 + i * sw.df, w), y = yOf(tr[i], h); i ? g.lineTo(x, y) : g.moveTo(x, y); }
+    g.stroke();
+  };
+  const avg = avgTrace();
+  line(avg, "#4fd3e0", 1.2);
+  line(sw.cur, "#ffe14d", 1);
+  line(sw.max, "#ff5cd6", 1.2);
+  if (marker !== null) {
+    const x = xOf(marker, w); g.strokeStyle = "#7cff6b"; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(x, M.t); g.lineTo(x, h - M.b); g.stroke();
+    const i = Math.round((marker - sw.f0) / sw.df);
+    const mt = `${marker.toFixed(4)} MHz  max ${sw.max[i].toFixed(1)}  avg ${avg[i].toFixed(1)}`;
+    const tw = g.measureText(mt).width;
+    let tx = x + 6 > w - M.r - tw ? x - 6 - tw : x + 6;
+    tx = Math.max(M.l + 2, Math.min(tx, w - M.r - tw - 2));    // keep it inside the plot
+    g.fillStyle = "#7cff6b"; g.textAlign = "left";
+    g.fillText(mt, tx, M.t + 12);
+  }
+  const fl = median(avg);
+  $("stat").textContent = `Sweeps ${sw.count}   RBW ${(sw.bw / 1000).toFixed(1)} kHz  floor ${fl.toFixed(1)} dBm` ;
+}
+
+function drawPeaks() {
+  const avg = avgTrace(), fl = median(avg), tb = $("peaks").tBodies[0];
+  tb.innerHTML = "";
+  for (const p of findPeaks(sw.max, fl)) {
+    const r = tb.insertRow();
+    r.innerHTML = `<td class="n">${p.f.toFixed(4)} MHz</td><td class="n">${p.v.toFixed(1)}</td><td class="n">${avg[p.i].toFixed(1)}</td><td>${label(p.f)}</td><td><button>Watch</button></td>`;
+    r.querySelector("button").onclick = () => startZero(p.f);
+  }
+  if (!tb.rows.length) tb.innerHTML = `<tr><td colspan="5" style="color:#666">Nothing 10 dB above the noise floor yet</td></tr>`;
+}
+
+// Waterfall in device pixels
+function clearWaterfall() { const c = $("wf"); fit(c); c.getContext("2d").clearRect(0, 0, c.width, c.height); }
+// Resize the waterfall canvas but keep (stretch) what is already drawn
+function fitKeep(c) {
+  const d = window.devicePixelRatio || 1, w = Math.round(c.clientWidth * d), h = Math.round(c.clientHeight * d);
+  if (c.width === w && c.height === h) return;
+  const tmp = document.createElement("canvas"); tmp.width = c.width; tmp.height = c.height;
+  if (c.width && c.height) tmp.getContext("2d").drawImage(c, 0, 0);
+  c.width = w; c.height = h;
+  if (tmp.width && tmp.height) c.getContext("2d").drawImage(tmp, 0, 0, tmp.width, tmp.height, 0, 0, w, tmp.height * w / tmp.width);
+}
+function addWaterfallRow(pk) {
+  const c = $("wf");
+  fitKeep(c);
+  const d = window.devicePixelRatio || 1, g = c.getContext("2d"), rh = Math.max(1, Math.round(2 * d));
+  const x0 = Math.round(M.l * d), x1 = Math.round(c.width - M.r * d), pw = x1 - x0;
+  g.drawImage(c, 0, 0, c.width, c.height - rh, 0, rh, c.width, c.height - rh);
+  const img = g.createImageData(pw, rh);
+  for (let x = 0; x < pw; x++) {
+    const a = Math.floor(x / pw * sw.n), b = Math.max(a + 1, Math.floor((x + 1) / pw * sw.n));
+    let v = -200; for (let i = a; i < b && i < sw.n; i++) v = Math.max(v, pk[i]);
+    const [r, gg, bb] = cmap(v);
+    for (let y = 0; y < rh; y++) { const o = (y * pw + x) * 4; img.data[o] = r; img.data[o + 1] = gg; img.data[o + 2] = bb; img.data[o + 3] = 255; }
+  }
+  g.putImageData(img, x0, 0);
+}
+
+// Pointer on spectrum: tooltip and marker
+function freqAt(ev) {
+  const c = $("spec"), r = c.getBoundingClientRect(), x = ev.clientX - r.left;
+  if (!sw || x < M.l || x > r.width - M.r) return null;
+  const i = Math.round((x - M.l) / (r.width - M.l - M.r) * (sw.n - 1));
+  return { i, f: sw.f0 + i * sw.df, x, y: ev.clientY - r.top };
+}
+$("spec").addEventListener("pointermove", ev => {
+  const p = freqAt(ev), t = $("tip");
+  if (!p) { t.style.display = "none"; return; }
+  const avg = avgTrace();
+  t.textContent = `${p.f.toFixed(4)} MHz\nnow ${sw.cur[p.i].toFixed(1)}  max ${sw.max[p.i].toFixed(1)}  avg ${avg[p.i].toFixed(1)} dBm\n${label(p.f)}`;
+  t.style.display = "block";
+  const cw = $("spec").clientWidth;
+  t.style.left = Math.min(p.x + 12, cw - t.offsetWidth - 4) + "px";
+  t.style.top = Math.max(0, p.y - 60) + "px";
+});
+$("spec").addEventListener("pointerleave", () => $("tip").style.display = "none");
+$("spec").addEventListener("click", ev => {
+  const p = freqAt(ev); if (!p) return;
+  marker = p.f; $("toZero").disabled = false;
+  $("toZero").textContent = `Watch ${marker.toFixed(3)} MHz`;
+  drawSpectrum();
+});
+
+// Zero span
+let z = null;
+function resetZero(intervalUs) {
+  const len = Math.round(5e6 / intervalUs);
+  z = { buf: new Uint8Array(len), len, w: 0, filled: 0, since: 0, gen: -1, iv: intervalUs, freq: 0, bw: 0 };
+}
+function zeroData(t) {
+  const nl = t.indexOf("\n"), h = t.slice(0, nl).split(",").map(Number), hex = t.slice(nl + 1);
+  const [head, gen, freq, bw, iv] = h;
+  if (!z || z.gen !== gen || z.iv !== iv) { resetZero(iv); z.gen = gen; }
+  z.freq = freq; z.bw = bw;
+  const n = hex.length >> 1;
+  for (let i = 0; i < n; i++) { z.buf[z.w] = parseInt(hex.substr(i * 2, 2), 16); z.w = (z.w + 1) % z.len; }
+  z.filled = Math.min(z.len, z.filled + n);
+  z.since = head;
+  drawZero();
+}
+function drawZero() {
+  const c = $("zc"); fit(c);
+  const d = window.devicePixelRatio || 1, g = c.getContext("2d");
+  g.setTransform(d, 0, 0, d, 0, 0);
+  const w = c.width / d, h = c.height / d;
+  g.clearRect(0, 0, w, h);
+  g.font = "11px Consolas, monospace"; g.strokeStyle = "#3a3a3a"; g.fillStyle = "#9a9a9a"; g.textAlign = "right";
+  for (let v = -130; v <= YMAX; v += 10) { const y = yOf(v, h); g.beginPath(); g.moveTo(M.l, y); g.lineTo(w - M.r, y); g.stroke(); g.fillText(v, M.l - 4, y + 3); }
+  g.textAlign = "center";
+  for (let s = 0; s <= 5; s++) { const x = M.l + (1 - s / 5) * (w - M.l - M.r); g.beginPath(); g.moveTo(x, M.t); g.lineTo(x, h - M.b); g.stroke(); g.fillText(s ? `-${s} s` : "now", x, h - 8); }
+  const thr = +$("zThr").value;
+  g.strokeStyle = "#ff5cd6"; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(M.l, yOf(thr, h)); g.lineTo(w - M.r, yOf(thr, h)); g.stroke(); g.setLineDash([]);
+  if (!z || !z.filled) return;
+  // min/max envelope per pixel column
+  const pw = Math.floor(w - M.l - M.r), hist = new Uint32Array(256);
+  let above = 0, mx = -200;
+  g.fillStyle = "#ffe14d";
+  for (let px = 0; px < pw; px++) {
+    const a = Math.floor(px / pw * z.len), b = Math.floor((px + 1) / pw * z.len);
+    let lo = 999, hi = -999;
+    for (let k = a; k < b; k++) {
+      const age = z.len - k; if (age > z.filled) continue;
+      const v = z.buf[(z.w - age + z.len) % z.len] / -2;
+      if (v < lo) lo = v; if (v > hi) hi = v;
+    }
+    if (hi > -999) g.fillRect(M.l + px, yOf(hi, h), 1, Math.max(1, yOf(lo, h) - yOf(hi, h)));
+  }
+  for (let k = 0; k < z.filled; k++) { const raw = z.buf[(z.w - 1 - k + z.len) % z.len]; hist[raw]++; const v = raw / -2; if (v > thr) above++; if (v > mx) mx = v; }
+  let acc = 0, med = 0; for (let r = 0; r < 256; r++) { acc += hist[r]; if (acc >= z.filled / 2) { med = r / -2; break; } }
+  const now = z.buf[(z.w - 1 + z.len) % z.len] / -2;
+  $("zstats").textContent = `${(z.freq / 1e6).toFixed(4)} MHz  RBW ${(z.bw / 1000).toFixed(1)} kHz  (${label(z.freq / 1e6)})\n` +
+    `now ${now.toFixed(1)}  max ${mx.toFixed(1)}  median ${med.toFixed(1)} dBm   above ${thr} dBm: ${(above / z.filled * 100).toFixed(1)}% of the last ${(z.filled * z.iv / 1e6).toFixed(1)} s`;
+  $("zstats").style.whiteSpace = "pre";
+  $("stat").textContent = "Zero span";
+}
+
+// Bluetooth communication
+const SVC = "a3c87500-8ed3-4bdf-8a39-a01bebede295";
+const DATA = "a3c87501-8ed3-4bdf-8a39-a01bebede295";
+const CMDC = "a3c87502-8ed3-4bdf-8a39-a01bebede295";
+const INFOC = "a3c87503-8ed3-4bdf-8a39-a01bebede295";
+const enc = new TextEncoder(), dec = new TextDecoder();
+let dev = null, cmdChar = null, infoChar = null, gattChain = Promise.resolve();
+let asm = null;                         // sweep being assembled from chunks
+
+// GATT allows one operation at a time, so every write and read goes through one chain
+function gatt(fn) { gattChain = gattChain.then(fn).catch(e => console.warn(e)); return gattChain; }
+
+function setConn(ok, text) {
+  $("conn").textContent = text || (ok ? "Connected" : "Not connected");
+  $("conn").className = ok ? "ok" : "";
+  $("connect").textContent = ok ? "Disconnect" : (dev ? "Reconnect" : "Connect");
+}
+
+async function cmd(c) { if (cmdChar) await gatt(() => cmdChar.writeValueWithResponse(enc.encode(c))); }
+
+function fillInputs() {
+  if (!info) return;
+  const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
+  set("fStart", (info.start / 1e6).toFixed(3)); set("fStop", (info.stop / 1e6).toFixed(3));
+  set("fStep", info.step / 1000); set("fDwell", info.dwell);
+  set("fBw", info.bw); set("zBw", info.bw); set("zFreq", (info.zero / 1e6).toFixed(4));
+}
+async function loadInfo(fill) {
+  if (!infoChar) return;
+  await gatt(async () => { info = JSON.parse(dec.decode(await infoChar.readValue())); });
+  if (!info) return;
+  if (fill) fillInputs();
+  if (info.mode !== mode) showMode(info.mode);
+}
+
+function showMode(m) {
+  mode = m;
+  $("sweepbar").classList.toggle("hide", m !== "sweep"); $("sweepview").classList.toggle("hide", m !== "sweep");
+  $("zerobar").classList.toggle("hide", m !== "zero"); $("zeroview").classList.toggle("hide", m !== "zero");
+  if (m === "sweep") { drawSpectrum(); } else { drawZero(); }
+}
+
+function onData(ev) {
+  const v = ev.target.value, b = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  if (b[0] === 1) {
+    const sq = b[1], k = b[2], cnt = b[3];
+    if (k === 0) asm = { sq, cnt, parts: [], next: 0 };
+    if (!asm || asm.sq !== sq || asm.next !== k) { asm = null; return; }   // lost a chunk, skip this sweep
+    asm.parts.push(b.slice(4)); asm.next++;
+    if (asm.next < cnt) return;
+    const len = asm.parts.reduce((t, p) => t + p.length, 0), all = new Uint8Array(len);
+    let o = 0; for (const p of asm.parts) { all.set(p, o); o += p.length; }
+    asm = null;
+    const dv = new DataView(all.buffer);
+    const start = dv.getUint32(0, true), step = dv.getUint32(4, true), bw = dv.getUint32(8, true), n = dv.getUint16(12, true);
+    if (all.length < 14 + 2 * n) return;
+    const pk = new Float32Array(n), av = new Float32Array(n);
+    for (let i = 0; i < n; i++) { pk[i] = all[14 + i] / -2; av[i] = all[14 + n + i] / -2; }
+    if (mode === "sweep" && !paused) newSweep(start, step, bw, n, pk, av);
+  } else if (b[0] === 2) {
+    if (mode !== "zero" || zPaused) return;
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const gen = b[1], iv = dv.getUint16(2, true), freq = dv.getUint32(4, true), bw = dv.getUint32(8, true);
+    if (!z || z.gen !== gen || z.iv !== iv) { resetZero(iv); z.gen = gen; }
+    z.freq = freq; z.bw = bw;
+    for (let i = 12; i < b.length; i++) { z.buf[z.w] = b[i]; z.w = (z.w + 1) % z.len; }
+    z.filled = Math.min(z.len, z.filled + b.length - 12);
+    if (!z.raf) z.raf = requestAnimationFrame(() => { z.raf = 0; drawZero(); });
+  }
+}
+
+async function connect() {
+  try {
+    if (!dev) {
+      dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }] });
+      dev.addEventListener("gattserverdisconnected", () => { cmdChar = infoChar = null; setConn(false, "Disconnected"); });
+    }
+    setConn(false, "Connecting...");
+    const srv = await dev.gatt.connect();
+    const svc = await srv.getPrimaryService(SVC);
+    const dataChar = await svc.getCharacteristic(DATA);
+    cmdChar = await svc.getCharacteristic(CMDC);
+    infoChar = await svc.getCharacteristic(INFOC);
+    dataChar.addEventListener("characteristicvaluechanged", onData);
+    await dataChar.startNotifications();
+    await cmd("INFO");                     // tells the board to start streaming to this app
+    setConn(true, "Connected to " + (dev.name || "scanner"));
+    await loadInfo(true);
+  } catch (e) {
+    console.warn(e);
+    setConn(false, e.name === "NotFoundError" ? "No device chosen" : "Connection failed");
+  }
+}
+$("connect").onclick = () => { if (dev && dev.gatt.connected) dev.gatt.disconnect(); else connect(); };
+
+async function applySweep(a, b, stepK, bwK, dwell) {
+  await cmd(`BW ${Math.round(bwK * 1000)}`);
+  if (dwell) await cmd(`DWELL ${dwell}`);
+  await cmd(`SWEEP ${Math.round(a * 1e6)} ${Math.round(b * 1e6)} ${Math.round(stepK * 1000)}`);
+  sw = null; showMode("sweep");
+  setTimeout(() => loadInfo(true), 300);
+}
+async function startZero(f) {
+  $("zFreq").value = f.toFixed(4);
+  z = null; showMode("zero");
+  await cmd(`ZERO ${Math.round(f * 1e6)}`);
+  setTimeout(() => loadInfo(true), 300);
+}
+
+$("apply").onclick = () => applySweep(+$("fStart").value, +$("fStop").value, +$("fStep").value, $("fBw").value / 1000, +$("fDwell").value);
+document.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { const [a, c, s, bw] = b.dataset.p.split(",").map(Number); applySweep(a, c, s, bw, 0); });
+$("resetMax").onclick = () => { if (sw) { sw.max = Float32Array.from(sw.cur); sw.lin.fill(0); sw.count = 0; clearWaterfall(); drawSpectrum(); drawPeaks(); } };
+$("pause").onclick = () => { paused = !paused; $("pause").classList.toggle("on", paused); $("pause").textContent = paused ? "Resume" : "Pause"; };
+$("zPause").onclick = () => { zPaused = !zPaused; $("zPause").classList.toggle("on", zPaused); $("zPause").textContent = zPaused ? "Resume" : "Pause"; };
+$("toZero").onclick = () => { if (marker !== null) startZero(marker); };
+$("toSweep").onclick = async () => { await cmd("RUN"); showMode("sweep"); setTimeout(() => loadInfo(true), 300); };
+$("zApply").onclick = async () => { await cmd(`BW ${$("zBw").value}`); startZero(+$("zFreq").value); };
+$("zThr").oninput = () => drawZero();
+window.addEventListener("resize", () => { if (mode === "sweep") { fitKeep($("wf")); drawSpectrum(); } else drawZero(); });
+
+info = { start: 863e6, stop: 870e6, step: 25000, dwell: 1000, bw: 29300, zero: 868100000 }; fillInputs(); info = null;
+// Installable app: offline copy and install button
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(e => console.warn("service worker", e));
+let installEvt = null;
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; $("install").classList.remove("hide"); });
+$("install").onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $("install").classList.add("hide"); };
+window.addEventListener("appinstalled", () => $("install").classList.add("hide"));
+
+if (!navigator.bluetooth) { $("nobt").classList.remove("hide"); $("connect").disabled = true; }
+setInterval(() => { if (cmdChar) loadInfo(false); }, 5000);
+drawSpectrum();
+</script>
+</body>
+</html>
