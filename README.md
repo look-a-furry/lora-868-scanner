@@ -7,6 +7,9 @@ strong it is and how often, so you can track down interference.
 The board scans on its own and sends the results over Bluetooth or USB. View them
 in the app (Android, Windows, Mac) or in the Python viewer on a PC.
 
+<img width="1904" height="948" alt="image" src="https://github.com/user-attachments/assets/c4ef735a-30be-4d27-922e-9f14d2a6c307" />
+
+
 ## Contents
 
 | Folder or file | What it is |
