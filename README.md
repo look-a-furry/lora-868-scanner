@@ -32,7 +32,7 @@ once, for example with GitHub Pages:
 
 1. Create a public GitHub repository and upload the files inside `webapp`.
 2. Settings, Pages: deploy from branch `main`, folder `/ (root)`.
-3. Open [https://<user>.github.io/<repository>/](https://look-a-furry.github.io/lora-868-scanner/) in Chrome or Edge.
+3. Open [the app](https://look-a-furry.github.io/lora-868-scanner/) in Chrome or Edge.
 4. On Android: menu, **Install app**. On Windows: the install icon in the address bar.
 
 Press **Connect** and choose LoRaScanner868. On iPhone use the Bluefy browser.
