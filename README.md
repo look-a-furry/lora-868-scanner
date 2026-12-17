@@ -1,6 +1,6 @@
 # 868 MHz Scanner
 
-## Open [the scanner app](https://look-a-furry.github.io/lora-868-scanner/)
+### Open [the scanner app](https://look-a-furry.github.io/lora-868-scanner/) by clicking the link
 
 A spectrum analyzer for the EU 868 MHz band (863 to 870 MHz), built on the Seeed
 XIAO ESP32S3 + Wio SX1262 kit. It shows what is transmitting on the band, how
