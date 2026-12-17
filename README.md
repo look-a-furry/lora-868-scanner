@@ -1,57 +1,93 @@
-# 868 MHz Scanner over Bluetooth
+# 868 MHz Scanner
 
-Seeed XIAO ESP32S3 + Wio SX1262 kit as an 868 MHz spectrum analyzer you can leave
-anywhere within Bluetooth range (about 10 to 30 m indoors), powered from a USB
-charger or battery. Your PC and phone keep their normal internet connection.
+A spectrum analyzer for the EU 868 MHz band (863 to 870 MHz), built on the Seeed
+XIAO ESP32S3 + Wio SX1262 kit. It shows what is transmitting on the band, how
+strong it is and how often, so you can track down interference.
+
+The board scans on its own and sends the results over Bluetooth or USB. View them
+in the app (Android, Windows, Mac) or in the Python viewer on a PC.
+
+## Contents
+
+| Folder or file | What it is |
+|---|---|
+| `firmware/sx1262_868_bt/` | Arduino sketch for the board |
+| `webapp/` | The app: open in Chrome or Edge, installable on Android and Windows |
+| `scanner_view.py` | Python viewer for the PC, over Bluetooth or USB |
 
 ## 1. Flash the board
 
-Open `firmware/sx1262_868_bt/sx1262_868_bt.ino` in Arduino IDE.
-Board: XIAO_ESP32S3, USB CDC On Boot: Enabled. Upload. No libraries to install.
+1. Arduino IDE with the ESP32 core installed (Boards Manager: "esp32" by Espressif).
+2. Open `firmware/sx1262_868_bt/sx1262_868_bt.ino`.
+3. Tools: Board **XIAO_ESP32S3**, USB CDC On Boot **Enabled**, Core Debug Level **None**.
+4. Upload. No extra libraries are needed.
 
-The board shows up in Bluetooth as **LoRaScanner868**. Only one phone or PC can be
-connected at a time. Do not pair it in Windows or Android Bluetooth settings, the
-app and the viewer connect by themselves.
+The board advertises over Bluetooth as **LoRaScanner868**. Its orange LED blinks
+once per sweep while it is scanning.
 
-## 2. PC: Python viewer over Bluetooth
+## 2. App (phone or PC)
 
-    py -m venv scanner_env
-    .\scanner_env\Scripts\python.exe -m pip install pyserial matplotlib numpy bleak
-    .\scanner_env\Scripts\python.exe scanner_view.py ble
+Browsers only allow Bluetooth on https pages, so put the `webapp` folder online
+once, for example with GitHub Pages:
 
-Every option from the USB version works the same way, for example
-`scanner_view.py ble zero=868100000` or `scanner_view.py ble log=scan.csv`.
-`scanner_view.py COM5` still uses the USB cable.
+1. Create a public GitHub repository and upload the files inside `webapp`.
+2. Settings, Pages: deploy from branch `main`, folder `/ (root)`.
+3. Open [https://<user>.github.io/<repository>/](https://look-a-furry.github.io/lora-868-scanner/) in Chrome or Edge.
+4. On Android: menu, **Install app**. On Windows: the install icon in the address bar.
 
-The board sends exactly the same text lines over Bluetooth as over USB, using the
-standard BLE serial profile (Nordic UART Service). Any BLE serial terminal can read
-them and send commands (`SWEEP`, `BW`, `DWELL`, `ZERO`, `RUN`, `INFO`), for example
-"Serial Bluetooth Terminal" on Android. Send `INFO` first: the board only starts
-streaming to a Bluetooth client after it has received a command from it.
+Press **Connect** and choose LoRaScanner868. On iPhone use the Bluefy browser.
 
-## 3. Android (and PC) app
+After changing any file in `webapp`, raise `VERSION` in `sw.js` so installed copies update.
 
-Browsers only allow Bluetooth on pages served from an https address, so the
-`webapp` folder has to be put online once. GitHub Pages is free:
+## 3. Python viewer (PC)
 
-1. Create a GitHub account if you have none, then a new public repository,
-   for example `scanner`.
-2. Upload the files inside `webapp` (index.html, manifest.webmanifest, sw.js and
-   the three icons) to the repository.
-3. Repository Settings, Pages, Source: "Deploy from a branch", branch `main`,
-   folder `/ (root)`, Save.
-4. After a minute the app is at `https://<your user>.github.io/scanner/`.
+```
+py -m venv scanner_env
+.\scanner_env\Scripts\python.exe -m pip install pyserial matplotlib numpy bleak
+.\scanner_env\Scripts\python.exe scanner_view.py ble
+```
 
-On Android open that address in Chrome, then menu, **Install app** (or
-"Add to Home screen"). It gets its own icon, opens full screen like any app,
-and keeps working without internet after the first visit. Press **Connect** and
-choose LoRaScanner868. Android asks for the "Nearby devices" permission the
-first time.
+Use `scanner_view.py COM5` (your port) for the USB cable instead of Bluetooth.
 
-On Windows the same address works in Chrome or Edge, and the install icon in the
-address bar turns it into a desktop app.
+Options, all `key=value`:
 
-iPhone and iPad browsers have no Web Bluetooth; use the free Bluefy app there.
+| Option | Example | Effect |
+|---|---|---|
+| `start` `stop` `step` | `start=868000000 stop=868600000 step=5000` | Sweep range in Hz |
+| `bw` | `bw=7300` | Filter width in Hz (narrower = finer detail, slower) |
+| `zero` | `zero=868100000` | Watch one frequency over time |
+| `log` | `log=scan.csv` | Save every sweep |
+| `savefloor` / `baseline` | `savefloor=floor.npy` | Record and subtract the board's own noise |
 
-When you change a file in `webapp`, also change `VERSION` in `sw.js` so installed
-copies pick up the update.
+Keys in the window: `r` resets max hold, `p` prints the strongest signals.
+
+## Using it
+
+- **Max hold** (magenta) catches short bursts; **average** (cyan) shows what is always there.
+- Tap a peak and use **Watch** to see that frequency over time and its duty cycle.
+  Continuous carriers and bursty sources (LoRa, alarms, meters) look very different there.
+- Common signals: RFID readers at 865.7, 866.3, 866.9 and 867.5 MHz;
+  LoRaWAN at 868.1, 868.3 and 868.5 MHz.
+- A spike at 864.000 MHz is usually the board itself. To check for its own signals,
+  scan with a 50 ohm load in place of the antenna.
+- Levels are not calibrated and can be a few dB off. Use them to compare, not to measure.
+- Only one Bluetooth client at a time. Range is about 10 to 30 m indoors.
+
+## Troubleshooting
+
+Open Tools, Serial Monitor in Arduino IDE (any baud rate) and press the R button
+on the XIAO to see the startup log.
+
+| Symptom | What to do |
+|---|---|
+| `reg 0x0740` is not `0x14` | The radio board is not detected: reseat the B2B connector |
+| Board missing from the Connect list | Another phone or PC is still connected; disconnect it or power cycle the board |
+| Windows cannot connect | Remove LoRaScanner868 under Windows Settings, Bluetooth & devices, then try again |
+| Python says `numpy` or `bleak` not found | Run the viewer with the `scanner_env` Python shown above |
+| Noise floor far above -120 dBm everywhere | Check the antenna is screwed on |
+
+A `#BEAT` line every 5 seconds shows the board is alive, whether a client is
+connected and the Bluetooth packet size (`mtu`).
+
+Serial commands (USB or Bluetooth serial, one per line):
+`SWEEP <startHz> <stopHz> <stepHz>`, `BW <hz>`, `DWELL <us>`, `ZERO <hz>`, `RUN`, `INFO`.
